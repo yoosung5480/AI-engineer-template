@@ -1,0 +1,96 @@
+# =============================================================================
+# 출처: https://github.com/github/gitignore
+#   Python.gitignore + Global/{Windows,macOS,VisualStudioCode,JetBrains}.gitignore
+#   에서 이 프로젝트에 필요한 항목만 골라 정리하고, [추가] 항목을 더했습니다.
+#
+# 커밋해야 하는 파일 (무시하지 마세요)
+#   uv.lock, .python-version, pyproject.toml, .env.example
+# =============================================================================
+
+# --- 1. 비밀 정보 -------------------------------------------------------------
+.env
+.envrc
+.pypirc
+.streamlit/secrets.toml
+# [추가] .env.local, .env.prod 등 변형 파일도 무시하되 예시 파일은 공유
+.env.*
+!.env.example
+# [추가] 인증서 / 키 파일
+*.pem
+*.key
+
+# --- 2. 가상환경 --------------------------------------------------------------
+.venv
+venv/
+env/
+ENV/
+
+# --- 3. Python 캐시 / 빌드 산출물 ----------------------------------------------
+__pycache__/
+*.py[codz]
+*$py.class
+*.so
+build/
+dist/
+wheels/
+sdist/
+.eggs/
+*.egg-info/
+*.egg
+
+# --- 4. Jupyter / IPython ----------------------------------------------------
+.ipynb_checkpoints
+profile_default/
+ipython_config.py
+# [추가] nbconvert로 실행한 결과 노트북
+*.nbconvert.ipynb
+
+# --- 5. 테스트 / 린트 / 타입체크 -------------------------------------------------
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.hypothesis/
+.tox/
+.nox/
+.mypy_cache/
+.dmypy.json
+.ruff_cache/
+
+# --- 6. 로그 / 로컬 DB ---------------------------------------------------------
+*.log
+*.pid
+# [추가] SQLite (LangGraph checkpointer 등)
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+
+# --- 7. LangChain / LangGraph ------------------------------------------------
+# [추가] langgraph dev 로컬 상태
+.langgraph_api/
+# [추가] 로컬 벡터 스토어
+chroma_db/
+.chroma/
+faiss_index/
+
+# --- 8. 에디터 ----------------------------------------------------------------
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/*.code-snippets
+# [추가] JetBrains 설정 폴더 전체
+.idea/
+
+# --- 9. OS -------------------------------------------------------------------
+# Windows
+Thumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+# macOS
+.DS_Store
+.AppleDouble
+._*
