@@ -9,6 +9,14 @@ from agent_sample.exceptions import Submitted
 
 COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT="COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
 
+SHELLS = {
+    "bash": lambda command: [r"C:\Program Files\Git\bin\bash.exe", "-c", command],
+    "powershell": lambda command: [
+        "powershell", "-NoProfile", "-NonInteractive", "-Command",
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command,  # 한글을 utf-8로 출력
+    ],
+}
+
     
 class LocalEnvironmentConfig(BaseModel):
     cwd: str = ""
@@ -23,7 +31,8 @@ class LocalEnvironment:
 
     def execute(self, action: dict, cwd: str = "", *, timeout: int | None = None) -> dict[str, Any]:
         """Execute a command in the local environment and return the result as a dict."""
-        command = action.get("command", "")
+        # command = action.get("command", "")
+        command = SHELLS[action["tool"]](action["command"])
         
         cwd = cwd or self.config.cwd or os.getcwd()
         try:
@@ -76,7 +85,6 @@ def run_command(command: str, cwd: str, env: dict[str, str], timeout: int) -> su
     """Like subprocess.run, but kills the whole process group on timeout so no children are orphaned."""
     process = subprocess.Popen(
         command,
-        shell=True,
         text=True,
         cwd=cwd,
         env=env,

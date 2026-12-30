@@ -94,7 +94,7 @@ def parse_toolcall_actions(
                     "extra": {"interrupt_type": "FormatError"},
                 }
             )
-        actions.append({"command": args["command"], "tool_call_id": tool_call.id})
+        actions.append({"tool": tool_call.function.name, "command": args["command"], "tool_call_id": tool_call.id})
     return actions
 
 
