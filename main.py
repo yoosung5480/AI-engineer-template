@@ -131,7 +131,7 @@ def test():
     config = yaml.safe_load(Path("agent_sample/mini.yaml").read_text(encoding="utf-8"))
     model = AnthropicModel("claude-haiku-5-5", config["model"])
     env = LocalEnvironment(**config["environment"])
-    agent = DefaultAgent(model, env, **(config["agent"] | {"step_limit": 3}))
+    agent = DefaultAgent(model, env, **(config["agent"] | {"step_limit": 10}))
 
     result = agent.run("현재 폴더에서 lang-graph의 branch관련 코드가 설명돼있는 파일 위치를 찾아서 반환해", **platform.uname()._asdict())
 
@@ -141,3 +141,4 @@ def test():
         print("  actions:", message.get("extra", {}).get("actions"))
     return config, model, env, agent, result
 
+test()
