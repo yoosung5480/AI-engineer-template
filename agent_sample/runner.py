@@ -10,13 +10,12 @@ from agent_sample.exceptions import Submitted
 COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT="COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
 
 SHELLS = {
-    "bash": lambda command: [r"C:\Program Files\Git\bin\bash.exe", "-c", command],
+    "bash": lambda command: ["bash", "-c", command],
     "powershell": lambda command: [
         "powershell", "-NoProfile", "-NonInteractive", "-Command",
-        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command,  # 한글을 utf-8로 출력
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command,
     ],
 }
-
     
 class LocalEnvironmentConfig(BaseModel):
     cwd: str = ""
