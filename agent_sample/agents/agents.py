@@ -8,14 +8,12 @@ import logging
 import time
 import traceback
 from pathlib import Path
+from contextlib import contextmanager
 
 from jinja2 import StrictUndefined, Template
 from pydantic import BaseModel
 
-
 from agent_sample.exceptions import LimitsExceeded, FormatError, TimeExceeded, InterruptAgentFlow, UserInterruption
-
-
 
 
 class AgentConfig(BaseModel):
@@ -73,46 +71,68 @@ class DefaultAgent:
             )
         )
 
-    def _render_template(self, template: str) -> str:
-        return Template(template, undefined=StrictUndefined).render(**self.extra_template_vars)
+    def _render_template(self, template: str, **kwargs) -> str:
+        return Template(template, undefined=StrictUndefined).render(**self.extra_template_vars, **kwargs)
 
     def run(self, task: str = "", **kwargs) -> dict:
-        """Run step() until agent is finished. Returns dictionary with exit_status, submission keys."""
+        """기본 루프. 다른 루프가 필요하면 이 메서드만 override한다"""
+        self.begin(task, **kwargs)
+        while not self.finished:
+            with self.guard():
+                self.step()
+        return self.result
+
+    # ---- run()을 조립하는 부품 ----
+
+    def begin(self, task: str = "", **kwargs) -> None:
+        """대화를 비우고 system, task 메시지를 넣는다"""
         self.extra_template_vars |= {**self.env.system_info(), "task": task, **kwargs}
         self.messages = []
         self.add_messages(
             self.model.format_message(role="system", content=self._render_template(self.config.system_template)),
             self.model.format_message(role="user", content=self._render_template(self.config.instance_template)),
         )
-        while True:
-            try:
-                self.step()
-                self.n_consecutive_format_errors = 0  # reset on any clean step
-            except FormatError as e:
-                # The call was billed before parsing failed, so query() never got to charge it.
-                self.cost += e.messages[0].get("extra", {}).get("cost", 0.0)
-                self.n_consecutive_format_errors += 1
-                if 0 < self.config.max_consecutive_format_errors <= self.n_consecutive_format_errors:
-                    self.add_messages(
-                        *e.messages,
-                        {
-                            "role": "exit",
-                            "content": "RepeatedFormatError",
-                            "extra": {"exit_status": "RepeatedFormatError", "submission": ""},
-                        },
-                    )
-                else:
-                    self.add_messages(*e.messages)
-            except InterruptAgentFlow as e:
-                self.add_messages(*e.messages)
-            except Exception as e:
-                self.handle_uncaught_exception(e)
-                raise
-            finally:
-                self.save(self.config.output_path)
-            if self.messages[-1].get("role") == "exit":
-                break
+        # 맨 앞 n_preserved개는 항상 보내고, 그 뒤는 context_start부터 보낸다
+        self.n_preserved = self.context_start = len(self.messages)
+
+    @property
+    def finished(self) -> bool:
+        return self.messages[-1].get("role") == "exit"
+
+    @property
+    def result(self) -> dict:
         return self.messages[-1].get("extra", {})
+
+    def visible_messages(self) -> list[dict]:
+        """모델에 실제로 보낼 메시지. 전체 기록은 self.messages에 남는다"""
+        return self.messages[: self.n_preserved] + self.messages[self.context_start :]
+
+    @contextmanager
+    def guard(self):
+        """루프 한 바퀴를 감싸서 예외를 메시지로 바꾸고 기록을 저장한다"""
+        try:
+            yield
+            self.n_consecutive_format_errors = 0  # reset on any clean step
+        except FormatError as e:
+            # The call was billed before parsing failed, so query() never got to charge it.
+            self.cost += e.messages[0].get("extra", {}).get("cost", 0.0)
+            self.n_consecutive_format_errors += 1
+            self.add_messages(*e.messages)
+            if 0 < self.config.max_consecutive_format_errors <= self.n_consecutive_format_errors:
+                self.add_messages(
+                    {
+                        "role": "exit",
+                        "content": "RepeatedFormatError",
+                        "extra": {"exit_status": "RepeatedFormatError", "submission": ""},
+                    }
+                )
+        except InterruptAgentFlow as e:
+            self.add_messages(*e.messages)
+        except Exception as e:
+            self.handle_uncaught_exception(e)
+            raise
+        finally:
+            self.save(self.config.output_path)
 
     def step(self) -> list[dict]:
         """Query the LM, execute actions."""
@@ -137,7 +157,7 @@ class DefaultAgent:
                 }
             )
         self.n_calls += 1
-        message = self.model.query(self.messages)
+        message = self.model.query(self.visible_messages())
         self.cost += message.get("extra", {}).get("cost", 0.0)
         self.add_messages(message)
         return message
@@ -179,3 +199,45 @@ class DefaultAgent:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(data, indent=2))
         return data
+
+
+from agent_sample.context_manager.compact import CompactContext
+from agent_sample.context_manager.truncate import TruncateContext
+
+class TruncateAgent(DefaultAgent):
+    def run(self, task: str = "", **kwargs) -> dict:
+        truncate = TruncateContext(**self.config.context)   
+        self.begin(task, **kwargs)
+        while not self.finished:
+            with self.guard():
+                truncate(self)
+                self.step()
+        return self.result
+
+
+
+class CompactContextAgent(DefaultAgent):
+    def run(self, task: str = "", **kwargs) -> dict:
+        compact = CompactContext(**self.config.context)
+        self.begin(task, **kwargs)
+        while not self.finished:
+            with self.guard():
+                compact(self)
+                self.step()
+        return self.result
+
+
+# class HybridAgent(DefaultAgent):
+#     """처음 두 번은 자르고, 그 뒤로는 요약한다"""
+
+#     def run(self, task: str = "", **kwargs) -> dict:
+#         truncate, compact = TruncateContext(), CompactContext()
+#         self.begin(task, **kwargs)
+#         while not self.finished:
+#             with self.guard():
+#                 if truncate.n_shrinks < 2:
+#                     truncate(self)
+#                 else:
+#                     compact(self)
+#                 self.step()
+#         return self.result
