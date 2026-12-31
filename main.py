@@ -4,136 +4,60 @@ mini-swe-bench 코드를 뜯어서 나만의 agent 루프를 구성하고, 이�
 
 """
 
-import platform
 from pathlib import Path
-import json
-from types import SimpleNamespace
-import yaml
-from dotenv import load_dotenv
-from openai import OpenAI
-from langchain_anthropic import ChatAnthropic
 
-from agent_sample.agents import AgentConfig, DefaultAgent
-from agent_sample.tools import parse_toolcall_actions, format_toolcall_observation_messages, BASH_TOOL, POWERSHELL_TOOL
-from agent_sample.runner import LocalEnvironment, LocalEnvironmentConfig, run_command
-from utils import show_response
+from dotenv import load_dotenv
+
+from agent_sample.agents import DefaultAgent
+from agent_sample.environments.docker import DockerEnvironment
+from agent_sample.environments.local import LocalEnvironment
+from agent_sample.model import create_model
 
 load_dotenv()
 
-class OpenAIModel:
-    def __init__(self, name, config):
-        self.client = OpenAI()
-        self.name = name
-        self.config = config  # yaml의 model 부분
+TEST_WORKSPACE = Path(r"C:\Users\Jeong.YS.26\Desktop\personal\my_benchmark\docker_test")
+TASK = "여기서 helloworld.py을 만들어서 구구단 3단을 text파일에 출력하고, goodbye로 수정하고 다시 그 결과도 다른 텍스트파일에 출력해"
 
-    def query(self, messages):
-        # extra는 우리만 보는 메모라서 빼고 보낸다
-        api_messages = [{k: v for k, v in m.items() if k != "extra"} for m in messages]
-        response = self.client.chat.completions.create(
-            model=self.name, messages=api_messages, tools=[BASH_TOOL]
-        )
-
-        show_response(response)
-        
-        choice = response.choices[0]
-
-        # LLM의 tool_calls → 실행할 actions
-        actions = parse_toolcall_actions(
-            choice.message.tool_calls or [],
-            format_error_template=self.config["format_error_template"],
-            template_kwargs={"finish_reason": choice.finish_reason},
-        )
-
-        message = choice.message.model_dump(exclude_none=True)  # 객체 → dict
-        message["extra"] = {"actions": actions}
-        return message
-
-    def format_message(self, **kwargs):
-        return kwargs
-
-    def format_observation_messages(self, message, outputs, template_vars):
-        return format_toolcall_observation_messages(
-            actions=message["extra"]["actions"],
-            outputs=outputs,
-            observation_template=self.config["observation_template"],
-            template_vars=template_vars,
-        )
-
-
-class AnthropicModel:
-    def __init__(self, name, config):
-        self.client = ChatAnthropic(
-            model="claude-haiku-5-5",
-            max_tokens=2048,
-            timeout=30,
-            max_retries=1,
-        )
-        self.name = name
-        self.config = config  # yaml의 model 부분
-
-    def query(self, messages):
-        # extra는 우리만 보는 메모라서 빼고 보낸다
-        api_messages = [{k: v for k, v in m.items() if k != "extra"} for m in messages]
-        response = self.client.bind_tools([BASH_TOOL, POWERSHELL_TOOL]).invoke(api_messages)
-
-        # LangChain 모양 → 우리 messages에 저장할 모양
-        tool_calls = [
-            {
-                "id": tc["id"],
-                "type": "function",
-                "function": {"name": tc["name"], "arguments": json.dumps(tc["args"])},
-            }
-            for tc in response.tool_calls
-        ]
-
-        show_response(response)
-
-        stop_reason = response.response_metadata.get("stop_reason")
-        actions = parse_toolcall_actions(
-            [SimpleNamespace(id=tc["id"], function=SimpleNamespace(**tc["function"])) for tc in tool_calls],
-            format_error_template=self.config["format_error_template"],
-            template_kwargs={"finish_reason": "length" if stop_reason == "max_tokens" else stop_reason},
-        )
-
-        return {
-            "role": "assistant",
-            "content": response.text,
-            "tool_calls": tool_calls,
-            "extra": {"actions": actions},
+CLAUDE = {
+    "provider": "anthropic", 
+    "name": "claude-haiku-5-5", 
+    "model_kwargs": 
+        {
+        "max_tokens": 4096
         }
+    }
 
 
-    def format_message(self, **kwargs):
-        return kwargs
+GPT = {
+    "provider": "openai", 
+    "name": "gpt-5.4-mini", 
+    "model_kwargs": {}
+    }
 
-    def format_observation_messages(self, message, outputs, template_vars):
-        return format_toolcall_observation_messages(
-            actions=message["extra"]["actions"],
-            outputs=outputs,
-            observation_template=self.config["observation_template"],
-            template_vars=template_vars,
+
+def make_env(kind):
+    workspace = TEST_WORKSPACE
+    workspace.mkdir(parents=True, exist_ok=True)
+    if kind == "docker":
+        return DockerEnvironment(
+            image="python:3.13-slim",
+            cwd="/workspace",
+            run_args=["--rm", "-v", f"{workspace}:/workspace"],
         )
+    return LocalEnvironment(cwd=str(workspace))
 
-'''
-# 문제점
 
-1. openAI 용 langchain만 특화돼있음. 인터페이스 객체가 필요한 파트는 1개가 아니다.
-    - Model
-    - message 형식
-    - OS문제
-        - bash
-        - powershell
-        - 인코딩문제
-
-'''
-
-def test():
-    config = yaml.safe_load(Path("agent_sample/mini.yaml").read_text(encoding="utf-8"))
-    model = AnthropicModel("claude-haiku-5-5", config["model"])
-    env = LocalEnvironment(**config["environment"])
-    agent = DefaultAgent(model, env, **(config["agent"] | {"step_limit": 10}))
-
-    result = agent.run("현재 폴더에서 lang-graph의 branch관련 코드가 설명돼있는 파일 위치를 찾아서 반환해", **platform.uname()._asdict())
+def test(kind="local", model_config=CLAUDE):
+    env = make_env(kind)
+    try:
+        config = env.os_profile.config
+        # yaml의 model(템플릿) + 고른 모델 설정. 겹치면 오른쪽이 이긴다
+        model = create_model(config["model"] | model_config, tools=env.tools)
+        agent = DefaultAgent(model, env, **(config["agent"] | {"step_limit": 10}))
+        result = agent.run(TASK)
+    finally:
+        if kind == "docker":
+            env.cleanup()
 
     print("\n종료:", result)
     for message in agent.messages:
@@ -141,4 +65,6 @@ def test():
         print("  actions:", message.get("extra", {}).get("actions"))
     return config, model, env, agent, result
 
-test()
+
+if __name__ == "__main__":
+    test("local", CLAUDE)

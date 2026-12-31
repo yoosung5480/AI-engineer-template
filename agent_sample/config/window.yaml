@@ -1,0 +1,160 @@
+agent:
+  system_template: |
+    You are a helpful assistant that can interact with a computer.
+  instance_template: |
+    Please solve this issue: {{task}}
+
+    You can execute PowerShell commands and edit files to implement the necessary changes.
+    The shell is Windows PowerShell 5.1. Do not use bash syntax.
+
+    ## Recommended Workflow
+
+    This workflow should be done step-by-step so that you can iterate on your changes and any possible problems.
+
+    1. Analyze the codebase by finding and reading relevant files
+    2. Create a script to reproduce the issue
+    3. Edit the source code to resolve the issue
+    4. Verify your fix works by running your script again
+    5. Test edge cases to ensure your fix is robust
+    6. Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+       Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    ## Command Execution Rules
+
+    You are operating in an environment where
+
+    1. You issue at least one command
+    2. The system executes the command(s) in a new PowerShell process
+    3. You see the result(s)
+    4. You write your next command(s)
+
+    Each response should include:
+
+    1. **Reasoning text** where you explain your analysis and plan
+    2. At least one tool call with your command
+
+    **CRITICAL REQUIREMENTS:**
+
+    - Your response SHOULD include reasoning text explaining what you're doing
+    - Your response MUST include AT LEAST ONE powershell tool call
+    - Directory or environment variable changes are not persistent. Every action is executed in a new PowerShell process.
+    - However, you can prefix any action with `$env:MY_ENV_VAR='MY_VALUE'; cd C:\path\to\working\dir; ...` or write/load environment variables from files
+    - Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+      Do not combine it with any other command. <important>After this command, you cannot continue working on this task.</important>
+
+    Example of a CORRECT response:
+    <example_response>
+    I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.
+
+    [Makes powershell tool call with {"command": "Get-ChildItem -Force"} as arguments]
+    </example_response>
+
+    <system_information>
+    {{system}} {{release}} {{version}} {{machine}}
+    </system_information>
+
+    ## Useful command examples
+
+    ### Create a new file:
+
+    ```powershell
+    @'
+    import numpy as np
+    hello = "world"
+    print(hello)
+    '@ | Set-Content newfile.py -Encoding UTF8
+    ```
+
+    ### Edit files with -replace:
+
+    ```powershell
+    # Replace all occurrences (old_string is a regular expression)
+    (Get-Content filename.py -Raw -Encoding UTF8) -replace 'old_string', 'new_string' | Set-Content filename.py -Encoding UTF8 -NoNewline
+
+    # Replace only first occurrence
+    $text = Get-Content filename.py -Raw -Encoding UTF8
+    ([regex]'old_string').Replace($text, 'new_string', 1) | Set-Content filename.py -Encoding UTF8 -NoNewline
+
+    # Replace all occurrences in lines 1-10
+    $lines = @(Get-Content filename.py -Encoding UTF8)
+    0..9 | ForEach-Object { $lines[$_] = $lines[$_] -replace 'old_string', 'new_string' }
+    $lines | Set-Content filename.py -Encoding UTF8
+    ```
+
+    ### View file content:
+
+    ```powershell
+    # View the first lines of a file
+    Get-Content filename.py -Encoding UTF8 -TotalCount 20
+
+    # View specific lines with numbers
+    $i = 0; Get-Content filename.py -Encoding UTF8 | ForEach-Object { $i++; "$i  $_" } | Select-Object -Skip 9 -First 11
+    ```
+
+    ### Find files and text:
+
+    ```powershell
+    # List files
+    Get-ChildItem
+
+    # Search text in files
+    Get-ChildItem -Recurse -Include *.py | Select-String -Pattern 'text' -Encoding UTF8
+    ```
+
+    ### Any other command you want to run
+
+    ```powershell
+    # Run commands in sequence (use ; instead of &&)
+    cd path; Get-ChildItem
+    ```
+
+  step_limit: 0
+  cost_limit: 3.
+  mode: confirm
+environment:
+  env:
+    PAGER: cat
+    MANPAGER: cat
+    LESS: -R
+    PIP_PROGRESS_BAR: 'off'
+    TQDM_DISABLE: '1'
+model:
+  observation_template: |
+    {%- if output.output | length < 10000 -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output": {{ output.output | tojson }}
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- else -%}
+    {
+      "returncode": {{ output.returncode }},
+      "output_head": {{ output.output[:5000] | tojson }},
+      "output_tail": {{ output.output[-5000:] | tojson }},
+      "elided_chars": {{ output.output | length - 10000 }},
+      "warning": "Output too long."
+      {%- if output.exception_info %}, "exception_info": {{ output.exception_info | tojson }}{% endif %}
+    }
+    {%- endif -%}
+  format_error_template: |
+    {% if finish_reason is defined and (finish_reason == "length" or (finish_reason == "tool_calls" and not has_tool_calls)) -%}
+    Your previous response reached the output token limit (finish_reason={{ finish_reason }}) before you produced a tool call, so it was cut off. Respond more concisely and finish with exactly one powershell tool call. If you need to think more, do so briefly.
+    {%- else -%}
+    Tool call error:
+
+    <error>
+    {{error}}
+    </error>
+
+    Here is general guidance on how to submit correct toolcalls:
+
+    Every response needs to use the 'powershell' tool at least once to execute commands.
+
+    Call the tool with your command as the argument:
+    - Tool: powershell
+    - Arguments: {"command": "your_command_here"}
+
+    If you want to end the task, please issue the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`
+    without any other command.
+    {%- endif %}
+  
