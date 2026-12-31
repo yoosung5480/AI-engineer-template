@@ -5,7 +5,6 @@ agent:
     Please solve this issue: {{task}}
 
     You can execute bash commands and edit files to implement the necessary changes.
-    On Windows, use the `powershell` tool the same way you would use `bash`. Choose the tool that fits the system below.
 
     ## Recommended Workflow
 
@@ -36,7 +35,7 @@ agent:
     **CRITICAL REQUIREMENTS:**
 
     - Your response SHOULD include reasoning text explaining what you're doing
-    - Your response MUST include AT LEAST ONE bash or powershell tool call
+    - Your response MUST include AT LEAST ONE bash tool call
     - Directory or environment variable changes are not persistent. Every action is executed in a new subshell.
     - However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files
     - Submit your changes and finish your work by issuing the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
@@ -67,12 +66,6 @@ agent:
 
     ### Edit files with sed:
 
-    {%- if system == "Darwin" -%}
-    <important>
-    You are on MacOS. For all the below examples, you need to use `sed -i ''` instead of `sed -i`.
-    </important>
-    {%- endif -%}
-
     ```bash
     # Replace all occurrences
     sed -i 's/old_string/new_string/g' filename.py
@@ -98,22 +91,6 @@ agent:
 
     ```bash
     anything
-    ```
-
-    ### On Windows, do the same with the `powershell` tool:
-
-    ```powershell
-    # List files
-    Get-ChildItem
-
-    # View the first lines of a file
-    Get-Content filename.py -Encoding UTF8 -TotalCount 20
-
-    # Search text in files
-    Get-ChildItem -Recurse -Include *.py | Select-String -Pattern 'text'
-
-    # Run commands in sequence (use ; instead of &&)
-    cd path; Get-ChildItem
     ```
 
   step_limit: 0
@@ -156,14 +133,12 @@ model:
 
     Here is general guidance on how to submit correct toolcalls:
 
-    Every response needs to use the 'bash' or 'powershell' tool at least once to execute commands.
+    Every response needs to use the 'bash' tool at least once to execute commands.
 
     Call the tool with your command as the argument:
-    - Tool: bash (or powershell on Windows)
+    - Tool: bash
     - Arguments: {"command": "your_command_here"}
 
     If you want to end the task, please issue the following command: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`
     without any other command.
     {%- endif %}
-  model_kwargs:
-    drop_params: true
